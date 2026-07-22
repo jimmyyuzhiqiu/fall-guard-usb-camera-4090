@@ -1,0 +1,6 @@
+Auto-detected sources for dshow:
+  @device_pnp_\\?\usb#vid_046d&pid_0825&mi_00#living_serial#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global [USB Camera] (video)
+  @device_pnp_\\?\usb#vid_046d&pid_0825&mi_00#study_serial#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global [USB Camera] (video)
+  @device_sw_{860bb310-5d01-11d0-bd3b-00a0c911ce86}\{a3fce0f5-3493-419f-958a-aba1250ec20b} [OBS Virtual Camera] (video)
+  @device_pnp_\\?\pci#ven_1a0a&dev_6200#capture#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global [PCI Capture Card] (video)
+  @device_cm_{33d9a762-90c8-11d0-bd43-00a0c911ce86}\wave_{00000000-0000-0000-0000-000000000000} [Microphone] (audio)

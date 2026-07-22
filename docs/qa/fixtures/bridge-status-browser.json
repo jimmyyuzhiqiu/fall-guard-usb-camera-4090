@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "status": "ready",
+  "auto_discovery": true,
+  "updated_at": "2026-07-22T09:52:00.000Z",
+  "scan_interval_seconds": 3,
+  "message": "两路实体 USB 摄像头均已自动映射并开始桥接",
+  "slots": [
+    {
+      "slot_id": "cam1",
+      "room": "客厅",
+      "mode": "auto",
+      "status": "streaming",
+      "device_name": "Logitech C920",
+      "device_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "device_kind": "physical",
+      "last_seen_at": "2026-07-22T09:52:00.000Z"
+    },
+    {
+      "slot_id": "cam2",
+      "room": "书房",
+      "mode": "auto",
+      "status": "streaming",
+      "device_name": "USB Camera 2",
+      "device_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "device_kind": "physical",
+      "last_seen_at": "2026-07-22T09:52:00.000Z"
+    }
+  ],
+  "devices": [
+    {
+      "id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "name": "Logitech C920",
+      "kind": "physical",
+      "eligible": true,
+      "assigned_slot": "cam1"
+    },
+    {
+      "id": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "name": "USB Camera 2",
+      "kind": "physical",
+      "eligible": true,
+      "assigned_slot": "cam2"
+    },
+    {
+      "id": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "name": "OBS Virtual Camera",
+      "kind": "virtual",
+      "eligible": false,
+      "reason": "虚拟摄像头已按默认安全策略忽略"
+    }
+  ]
+}

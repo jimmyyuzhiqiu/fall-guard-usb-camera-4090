@@ -1,0 +1,161 @@
+name: fall-guard
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.19.2
+    restart: unless-stopped
+    environment:
+      MTX_AUTHINTERNALUSERS_0_USER: ${RTSP_PUBLISH_USER:?set RTSP_PUBLISH_USER in .env}
+      MTX_AUTHINTERNALUSERS_0_PASS: ${RTSP_PUBLISH_PASSWORD:?set RTSP_PUBLISH_PASSWORD in .env}
+      MTX_AUTHINTERNALUSERS_1_USER: ${RTSP_READ_USER:?set RTSP_READ_USER in .env}
+      MTX_AUTHINTERNALUSERS_1_PASS: ${RTSP_READ_PASSWORD:?set RTSP_READ_PASSWORD in .env}
+    volumes:
+      - type: bind
+        source: ./deploy/mediamtx/mediamtx.yml
+        target: /mediamtx.yml
+        read_only: true
+    ports:
+      # Windows FFmpeg publishes from the same host, so loopback is the safe
+      # default. If a specific Docker Desktop setup requires 0.0.0.0, restrict
+      # TCP/8554 with Windows Firewall and never forward it on the router.
+      - "${RTSP_BIND_IP:-127.0.0.1}:${RTSP_PORT:-8554}:8554/tcp"
+    healthcheck:
+      test: ["CMD", "/mediamtx", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks: [fall_guard]
+
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/backend/Dockerfile
+    image: fall-guard-backend:local
+    restart: unless-stopped
+    shm_size: "1gb"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      # MediaMTX intentionally accepts RTSP over TCP only. OpenCV forwards
+      # this string to FFmpeg so it does not spend time probing UDP first.
+      OPENCV_FFMPEG_CAPTURE_OPTIONS: rtsp_transport;tcp|timeout;5000000
+      FALL_GUARD_HOST: 0.0.0.0
+      FALL_GUARD_PORT: 8000
+      FALL_GUARD_MODEL_PATH: /models/videomae_fall7
+      FALL_GUARD_DATA_DIR: /data
+      # Written atomically by the Windows DirectShow watcher and mounted
+      # read-only. It reports discovery/bridge state; it is never a control
+      # channel and never contains RTSP credentials or raw PnP identifiers.
+      FALL_GUARD_CAMERA_BRIDGE_STATUS_PATH: /host-camera/bridge-status.json
+      FALL_GUARD_ENGINE: videomae
+      FALL_GUARD_CAMERAS_JSON: >-
+        [{"id":"cam1","name":"客厅","source":"rtsp://${RTSP_READ_USER}:${RTSP_READ_PASSWORD}@mediamtx:8554/cam1","loop_file":false},{"id":"cam2","name":"书房","source":"rtsp://${RTSP_READ_USER}:${RTSP_READ_PASSWORD}@mediamtx:8554/cam2","loop_file":false}]
+      FALL_GUARD_ADMIN_PASSWORD: ${FALL_GUARD_ADMIN_PASSWORD:?set FALL_GUARD_ADMIN_PASSWORD in .env}
+      FALL_GUARD_SECRET_KEY: ${FALL_GUARD_SECRET_KEY:?set FALL_GUARD_SECRET_KEY in .env}
+      FALL_GUARD_COOKIE_SECURE: ${FALL_GUARD_COOKIE_SECURE:-false}
+      FALL_GUARD_THRESHOLD: ${FALL_GUARD_THRESHOLD:-0.90}
+      FALL_GUARD_CONFIRM_SECONDS: ${FALL_GUARD_CONFIRM_SECONDS:-1.0}
+      FALL_GUARD_CANDIDATE_MERGE_GAP_SECONDS: ${FALL_GUARD_CANDIDATE_MERGE_GAP_SECONDS:-1.0}
+      FALL_GUARD_EVENT_COOLDOWN_SECONDS: ${FALL_GUARD_EVENT_COOLDOWN_SECONDS:-30}
+      FALL_GUARD_PRE_ROLL_SECONDS: ${FALL_GUARD_PRE_ROLL_SECONDS:-15}
+      FALL_GUARD_POST_ROLL_SECONDS: ${FALL_GUARD_POST_ROLL_SECONDS:-30}
+      FALL_GUARD_RETENTION_DAYS: ${FALL_GUARD_RETENTION_DAYS:-30}
+      FALL_GUARD_SAMPLE_FPS: ${FALL_GUARD_SAMPLE_FPS:-8}
+      FALL_GUARD_WINDOW_SECONDS: ${FALL_GUARD_WINDOW_SECONDS:-2}
+      FALL_GUARD_NUM_FRAMES: ${FALL_GUARD_NUM_FRAMES:-16}
+      FALL_GUARD_STRIDE_SECONDS: ${FALL_GUARD_STRIDE_SECONDS:-0.5}
+      FALL_GUARD_NTFY_URL: ${FALL_GUARD_NTFY_URL:-http://ntfy}
+      FALL_GUARD_NTFY_TOPIC: ${FALL_GUARD_NTFY_TOPIC:-fall-guard-alerts}
+      FALL_GUARD_NTFY_TOKEN: ${FALL_GUARD_NTFY_TOKEN:-}
+      FALL_GUARD_TELEGRAM_BOT_TOKEN: ${FALL_GUARD_TELEGRAM_BOT_TOKEN:-}
+      FALL_GUARD_TELEGRAM_CHAT_ID: ${FALL_GUARD_TELEGRAM_CHAT_ID:-}
+      FALL_GUARD_WEBHOOK_URL: ${FALL_GUARD_WEBHOOK_URL:-}
+      FALL_GUARD_PUBLIC_BASE_URL: ${FALL_GUARD_PUBLIC_BASE_URL:-}
+    volumes:
+      - type: bind
+        source: ${MODEL_DIR:-../fall_benchmark/outputs/mac_video_models/checkpoints/videomae_fall7}
+        target: /models/videomae_fall7
+        read_only: true
+      - type: bind
+        source: ${DATA_DIR:-./runtime-data}
+        target: /data
+      - type: bind
+        source: ${FALL_GUARD_CAMERA_BRIDGE_STATE_ROOT:-./runtime-camera-bridge}/public
+        target: /host-camera
+        read_only: true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    depends_on:
+      mediamtx:
+        condition: service_healthy
+    stop_grace_period: 30s
+    networks: [fall_guard]
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/frontend/Dockerfile
+    image: fall-guard-frontend:local
+    restart: unless-stopped
+    ports:
+      # The dashboard is deliberately local-only. Use Tailscale Serve or an
+      # authenticated Cloudflare Access tunnel for remote access.
+      - "127.0.0.1:${WEB_PORT:-8080}:8080/tcp"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [fall_guard]
+
+  ntfy:
+    image: binwiederhier/ntfy:v2.26.0
+    command: serve
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      NTFY_BASE_URL: ${NTFY_BASE_URL:-http://127.0.0.1:2586}
+      NTFY_LISTEN_HTTP: :80
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_ATTACHMENT_CACHE_DIR: /var/cache/ntfy/attachments
+      NTFY_AUTH_FILE: /var/lib/ntfy/user.db
+      NTFY_AUTH_DEFAULT_ACCESS: deny-all
+      NTFY_ENABLE_LOGIN: "true"
+      NTFY_REQUIRE_LOGIN: "true"
+      NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL:-}
+    volumes:
+      - ntfy_cache:/var/cache/ntfy
+      - ntfy_data:/var/lib/ntfy
+    ports:
+      - "127.0.0.1:${NTFY_PORT:-2586}:80/tcp"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 http://127.0.0.1:80/v1/health -O - | grep -Eo '\"healthy\"[[:space:]]*:[[:space:]]*true' || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks: [fall_guard]
+
+networks:
+  fall_guard:
+    driver: bridge
+
+volumes:
+  ntfy_cache:
+  ntfy_data:

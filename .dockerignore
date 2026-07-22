@@ -1,0 +1,12 @@
+.env
+.git
+.gitignore
+runtime-data/
+frontend/node_modules/
+frontend/dist/
+backend/**/__pycache__/
+backend/**/*.pyc
+.pytest_cache/
+tests/**/__pycache__/
+docs/design/*.png
+*.log

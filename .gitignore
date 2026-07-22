@@ -1,0 +1,33 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+runtime-data/
+runtime-camera-bridge/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+.DS_Store
+.idea/
+.vscode/
+
+# Model weights and training outputs are distributed separately under their
+# own licenses and must never be committed to the public source repository.
+*.safetensors
+*.ckpt
+*.pth
+*.pt
+*.onnx
+
+# Local QA evidence derived from a third-party fall dataset. Metrics and the
+# reproduction notes remain public; the media itself is intentionally local.
+docs/qa/chute04-cam2-event.mp4
+docs/qa/chute04-cam2-snapshot.jpg
+docs/qa/chute04-cam2-model-roi.jpg

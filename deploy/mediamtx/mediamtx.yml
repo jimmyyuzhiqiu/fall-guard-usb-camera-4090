@@ -1,0 +1,50 @@
+# MediaMTX 1.19.x: only the two authenticated RTSP paths required by Fall Guard.
+logLevel: info
+logDestinations: [stdout]
+readTimeout: 10s
+writeTimeout: 10s
+writeQueueSize: 1024
+
+authMethod: internal
+authInternalUsers:
+  - user: fallguard-publisher
+    pass: replace-publisher-password
+    ips: []
+    permissions:
+      - action: publish
+        path: ~^(cam1|cam2)$
+  - user: fallguard-reader
+    pass: replace-reader-password
+    ips: []
+    permissions:
+      - action: read
+        path: ~^(cam1|cam2)$
+
+api: false
+metrics: false
+pprof: false
+playback: false
+
+rtsp: true
+rtspTransports: [tcp]
+rtspEncryption: "no"
+rtspAddress: :8554
+rtspAuthMethods: [basic]
+
+# The dashboard consumes processed frames and event clips from the backend.
+# Keeping unused protocols off reduces the network surface.
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+moq: false
+
+pathDefaults:
+  source: publisher
+  # A duplicate/stale bridge process must not silently take over a room.
+  overridePublisher: false
+  maxReaders: 8
+
+paths:
+  cam1:
+  cam2:

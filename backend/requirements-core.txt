@@ -1,0 +1,2 @@
+# Core state/storage tests do not require FastAPI, OpenCV, transformers or a GPU.
+pydantic>=2.9,<3

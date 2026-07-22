@@ -1,0 +1,8 @@
+[dshow @ 000001] "USB Camera" (video)
+[dshow @ 000001]   Alternative name "@device_pnp_\\?\usb#vid_046d&pid_0825&mi_00#living_serial#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global"
+[dshow @ 000001] "USB Camera" (video)
+[dshow @ 000001]   Alternative name "@device_pnp_\\?\usb#vid_046d&pid_0825&mi_00#study_serial#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global"
+[dshow @ 000001] "ToDesk Camera" (video)
+[dshow @ 000001]   Alternative name "@device_sw_{860bb310-5d01-11d0-bd3b-00a0c911ce86}\{8a9b8fa2-8893-4c7d-9385-a22af40a37b0}"
+[dshow @ 000001] "Microphone" (audio)
+[dshow @ 000001]   Alternative name "@device_cm_{33d9a762-90c8-11d0-bd43-00a0c911ce86}\wave_{00000000-0000-0000-0000-000000000000}"
