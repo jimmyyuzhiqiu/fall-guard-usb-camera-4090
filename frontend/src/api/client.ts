@@ -365,8 +365,24 @@ export async function restartCamera(cameraId: string): Promise<OperationResult> 
 }
 
 export async function testNotification(): Promise<OperationResult> {
-  await request('/notifications/test', { method: 'POST' })
-  return { ok: true, message: '测试通知已发送' }
+  // A failed delivery can include the adapter's 8-second timeout plus the
+  // bounded 5/30-second retry delays, so this operation needs a longer timeout
+  // than ordinary dashboard reads.
+  const payload = record(await request<unknown>('/notifications/test', { method: 'POST' }, 70_000))
+  const results = list(payload.results).map(record)
+  const failed = results.find((result) => !bool(result.ok))
+
+  if (!bool(payload.ok) || failed) {
+    const channel = text(failed?.channel)
+    const detail = text(failed?.error) || text(payload.error) || '测试通知发送失败'
+    throw new Error(channel ? `${channel}：${detail}` : detail)
+  }
+
+  const channels = [...new Set(results.map((result) => text(result.channel)).filter(Boolean))]
+  return {
+    ok: true,
+    message: channels.length ? `测试通知已通过 ${channels.join('、')} 发送` : '测试通知已发送',
+  }
 }
 
 export async function saveSettings(settings: SystemSettings): Promise<OperationResult> {

@@ -6,7 +6,7 @@
 
 首版采用已人工接受的策略：`pFall >= 0.90`、episode 持续至少 `1.0s`（0.5 秒步长下相当于 `.90 + 3`），每路报警冷却 30 秒。系统会保留报警前 15 秒和报警后 30 秒证据。客厅与书房不做跨路抑制，避免两个房间接近同时发生的真实事件被吞掉。它是辅助提醒，不是医疗器械，也不能替代人工确认或急救电话。
 
-RTX 4090 真实 VideoMAE 文件流验收结果见 [`docs/qa/REAL_MODEL_QA_ZH.md`](docs/qa/REAL_MODEL_QA_ZH.md)。USB 自动发现与浏览器联调结果见 [`docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md`](docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md)，当前 Docker 和 ntfy 部署实测见 [`docs/qa/LOCAL_DEPLOYMENT_QA_ZH.md`](docs/qa/LOCAL_DEPLOYMENT_QA_ZH.md)。当前机器未检测到实体 USB 摄像头，所以现场 USB 验收步骤仍需在接入设备后执行。
+RTX 4090 真实 VideoMAE 文件流验收结果见 [`docs/qa/REAL_MODEL_QA_ZH.md`](docs/qa/REAL_MODEL_QA_ZH.md)。USB 自动发现与浏览器联调结果见 [`docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md`](docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md)，本机 Docker 与 ntfy 验收见 [`docs/qa/LOCAL_DEPLOYMENT_QA_ZH.md`](docs/qa/LOCAL_DEPLOYMENT_QA_ZH.md)，Cloudflare 与手机通知的当前进度见 [`docs/qa/CLOUDFLARE_NTFY_DEPLOYMENT_QA_ZH.md`](docs/qa/CLOUDFLARE_NTFY_DEPLOYMENT_QA_ZH.md)。当前机器未检测到实体 USB 摄像头，所以现场 USB 验收步骤仍需在接入设备后执行。
 
 ## 架构与安全边界
 
@@ -17,10 +17,15 @@ flowchart LR
     B -->|"认证 RTSP cam1 / cam2"| M["MediaMTX 容器"]
     M --> I["VideoMAE GPU 推理容器"]
     I --> D["本地事件库与录像"]
-    I --> N["ntfy / Telegram / Webhook"]
+    I --> N["自托管 ntfy"]
+    I --> O["可选 Telegram / Webhook"]
     D --> W["React 复核台"]
-    W --> T["Tailscale Serve 私人 HTTPS"]
-    T --> P["家属手机 / Mac"]
+    W --> T["Cloudflare Tunnel"]
+    N --> T
+    T --> A["guard：Cloudflare Access"]
+    T --> Q["notify：ntfy 登录与 ACL"]
+    A --> P["家属手机 / Mac"]
+    Q --> P
 ```
 
 - Docker Desktop 在 Windows 上只通过 WSL2 backend 支持 NVIDIA GPU；官方验证命令和前置条件见 [Docker GPU 支持](https://docs.docker.com/desktop/features/gpu/)。
@@ -68,7 +73,7 @@ New-Item -ItemType Directory -Force .\runtime-camera-bridge\public | Out-Null
 
 USB 摄像头默认自动发现，`FALL_GUARD_CAMERA1_DEVICE` 和 `FALL_GUARD_CAMERA2_DEVICE` 应保持为空。只有需要人工覆盖自动配对时才填写设备的完整 DirectShow 友好名或 alternative name。OBS、ToDesk、WebcastMate、NextHuman 等软件摄像头默认不会进入客厅/书房通道。
 
-真实 `.env` 含登录、摄像头、RTSP、Telegram 和通知凭据，不能提交到 Git、聊天记录或截图。本机通过 `http://127.0.0.1:8080` 调试时保持 `FALL_GUARD_COOKIE_SECURE=false`；确定只经 HTTPS 的 Tailscale Serve/Cloudflare Access 打开后再改为 `true`。
+真实 `.env` 含登录、摄像头、RTSP、Cloudflare、Telegram 和通知凭据，不能提交到 Git、聊天记录或截图。经 Cloudflare HTTPS 正式访问时设置 `FALL_GUARD_COOKIE_SECURE=true`；只有完全断开公网入口、临时使用 `http://127.0.0.1:8080` 排错时才改为 `false`，之后立即恢复。
 
 ### 自动发现与首次房间配对
 
@@ -135,42 +140,62 @@ Docker 未指定发布 IP 时会绑定所有接口，可能绕过部分主机防
 
 ## 2. 远程检查真实情况
 
-### 首选：Tailscale Serve
+### 当前方案：Cloudflare Tunnel + Access
 
-在 4090 主机和家属手机/Mac 上安装 Tailscale，所有设备加入同一个私人 tailnet。不要使用 Funnel；Funnel 是公网入口。
+Cloudflare Tunnel 由 4090 主机主动建立出站连接，无需在家庭路由器开放入站端口。远程入口分成两个 hostname，并采用不同的认证边界：
+
+- `guard.example.com` 指向 `frontend:8080`，必须先创建 Cloudflare Access 自托管应用、家属允许名单和 OTP/MFA 策略，再创建 DNS/公开 hostname。Tunnel 配置还会在源站侧校验 Access token。
+- `notify.example.com` 指向 `ntfy-proxy:8080`，再转发到 `ntfy:80`。代理会把公网 HTTP 强制 301 到 HTTPS。ntfy 手机 App 无法完成浏览器式 Access 登录，因此这个 hostname 不套交互式 Access；它依靠 HTTPS、`auth-default-access=deny-all`、强密码和 topic 最小权限 ACL。匿名读取和发布都必须被拒绝。
+
+先在 Cloudflare 控制台创建 Access 应用和策略，再创建专用 Tunnel 与两个代理 CNAME。随后在仓库中准备只读配置；真实 Tunnel 凭据 JSON 必须放在 Git 仓库之外：
+
+```powershell
+New-Item -ItemType Directory -Force .\runtime-cloudflared | Out-Null
+Copy-Item .\deploy\cloudflared\config.example.yml .\runtime-cloudflared\config.yml
+notepad .\runtime-cloudflared\config.yml
+```
+
+把示例域名替换为自己的域名，并在 `.env` 设置：
+
+```dotenv
+FALL_GUARD_COOKIE_SECURE=true
+FALL_GUARD_PUBLIC_BASE_URL=https://guard.example.com
+NTFY_BASE_URL=https://notify.example.com
+NTFY_BEHIND_PROXY=true
+CLOUDFLARE_TUNNEL_CONFIG_PATH=./runtime-cloudflared/config.yml
+CLOUDFLARE_TUNNEL_CREDENTIALS_PATH=C:/安全目录/你的-tunnel-credentials.json
+```
+
+`FALL_GUARD_NTFY_URL=http://ntfy` 是 backend 到 ntfy 的 Docker 内网地址，应保持不变；只有 `NTFY_BASE_URL` 使用手机可访问的公网 HTTPS 地址。启动基础服务和 Cloudflare profile：
+
+```powershell
+docker compose --env-file .env config --quiet
+docker compose --env-file .env up -d --build
+docker compose --profile cloudflare --env-file .env up -d cloudflared
+docker compose --profile cloudflare --env-file .env logs --tail 100 cloudflared
+```
+
+验收时，未登录访问 dashboard 必须跳到 Access；ntfy 的 HTTP 地址必须 301 到 HTTPS，`/v1/health` 可以公开返回健康状态，但匿名读取或发布 `fall-guard-alerts` 必须返回 `401` 或 `403`。完成 Access 后还要经过 Fall Guard 自身登录，两层认证用途不同。一次报警应打开单个事件页，页面显示报警前后录像、一张当前现场快照、pFall 时间线、摄像头状态，并提供“确认跌倒 / 可接受的异常快速动作 / 误报警”反馈。只有用户点击“打开实时画面”后才加载 MJPEG 实时流，避免长期把直播视频传到远端。
+
+Cloudflare 的操作原理和应用保护方式见 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) 与 [Cloudflare Access 自托管应用](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/)。
+
+### 备选：Tailscale Serve
+
+若不使用公网域名，可在 4090 主机和家属设备加入同一个私人 tailnet，并使用 Tailscale Serve。不要使用 Funnel。当前 ntfy 本机端口是 `25860`：
 
 ```powershell
 tailscale serve --bg localhost:8080
-tailscale serve --https=8443 --bg localhost:2586
+tailscale serve --https=8443 --bg localhost:25860
 tailscale serve status
 ```
 
-Serve 自动提供 HTTPS，`--bg` 配置会在设备或 Tailscale 重启后恢复。详见 [Tailscale Serve 官方文档](https://tailscale.com/docs/reference/tailscale-cli/serve)。在 tailnet policy 中只授权指定家属访问守护主机；新策略优先使用默认拒绝的 [Tailscale Grants](https://tailscale.com/docs/reference/syntax/policy-file#grants)。
-
-把 `.env` 中以下地址改成 `tailscale serve status` 显示的实际 HTTPS 地址，然后重启 backend：
-
-```dotenv
-FALL_GUARD_PUBLIC_BASE_URL=https://你的设备名.你的tailnet.ts.net
-NTFY_BASE_URL=https://你的设备名.你的tailnet.ts.net:8443
-```
-
-```powershell
-docker compose --env-file .env up -d backend ntfy
-```
-
-一次报警应打开单个事件页，页面显示报警前后录像、一张当前现场快照、pFall 时间线、摄像头状态，并提供“确认跌倒 / 可接受的异常快速动作 / 误报警”反馈。只有用户点击“打开实时画面”后才加载 MJPEG 实时流，避免长期把直播视频传到远端。
-
-### 无法安装 Tailscale 时：Cloudflare Tunnel + Access
-
-Cloudflare Tunnel 由本机发起 outbound-only 连接，无需开放家庭入站端口；但必须先创建 Access 应用、允许名单和 MFA，再创建公开 hostname。若先建 Tunnel 而没有 Access，应用可能对整个互联网可见。参见 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) 和 [Cloudflare Access 自托管应用](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/)。
-
-这条路径需要域名，流量经过第三方网络，在部分网络环境下也可能不稳定，因此只作为第二选择。
+把 `FALL_GUARD_PUBLIC_BASE_URL` 和 `NTFY_BASE_URL` 改成 `tailscale serve status` 显示的 HTTPS 地址，并保持默认拒绝的 tailnet policy。详见 [Tailscale Serve 官方文档](https://tailscale.com/docs/reference/tailscale-cli/serve)。
 
 ## 3. 报警通道
 
 ### ntfy：默认、本地优先
 
-Compose 已包含自托管 ntfy，端口只绑定 `127.0.0.1:2586`，并设置 `auth-default-access=deny-all`。首次启动后创建一个家属用户和一个只写 notifier：
+Compose 已包含自托管 ntfy，本机管理端口只绑定 `127.0.0.1:25860`，并设置 `auth-default-access=deny-all`。首次启动后创建一个家属用户和一个只写 notifier：
 
 ```powershell
 docker compose --env-file .env exec ntfy ntfy user add family
@@ -180,13 +205,20 @@ docker compose --env-file .env exec ntfy ntfy access notifier fall-guard-alerts 
 docker compose --env-file .env exec ntfy ntfy token add notifier
 ```
 
-把最后生成的 token 写入 `FALL_GUARD_NTFY_TOKEN`，重启 backend。手机 ntfy App 使用 `family` 登录并订阅 `fall-guard-alerts`。通知只发房间、时间、分数和“查看现场”链接，截图与完整录像继续保留在本机复核台，避免默认外传。ntfy 也支持 [附件](https://docs.ntfy.sh/publish/#attachments) 和 [操作按钮](https://docs.ntfy.sh/publish/#action-buttons)，但首版没有启用附件上传。
+把最后生成的 token 写入 `FALL_GUARD_NTFY_TOKEN`，重启 backend。手机端按以下方式接入：
+
+1. 安装 ntfy App 并允许系统通知。
+2. 添加自定义服务器 `https://notify.example.com`，使用 `family` 和创建用户时设置的密码登录。
+3. 在该服务器订阅 topic `fall-guard-alerts`；不要在默认 `ntfy.sh` 服务器上创建同名订阅。
+4. 在网页“通知”页发送测试通知，确认锁屏和后台状态都能收到，再把它视为可用报警通道。
+
+通知只发房间、时间、分数和“查看现场”链接，截图与完整录像继续保留在受认证的本机复核台，避免默认外传。ntfy 也支持 [附件](https://docs.ntfy.sh/publish/#attachments) 和 [操作按钮](https://docs.ntfy.sh/publish/#action-buttons)，但首版没有启用附件上传。
 
 iPhone 的自托管即时推送需要 `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh`；上游收到的是 poll request，而不是事件正文，具体流程见 [ntfy iOS 官方说明](https://docs.ntfy.sh/config/#ios-instant-notifications)。如果不接受任何上游依赖，可留空，但 iOS 后台通知可能延迟很久。
 
 ### Telegram：可选快捷通道
 
-设置 `FALL_GUARD_TELEGRAM_BOT_TOKEN` 和 `FALL_GUARD_TELEGRAM_CHAT_ID` 后启用。首版只发送文字和 Tailscale 事件链接；图片或完整视频上传会进入 Telegram 云端，因此没有默认开启。Bot token 只能放在 `.env`，泄漏后立即通过 BotFather 吊销。Telegram Bot API 支持 [sendPhoto/sendVideo](https://core.telegram.org/bots/api#sendvideo)，但网络可达性和隐私均弱于本地 ntfy。
+设置 `FALL_GUARD_TELEGRAM_BOT_TOKEN` 和 `FALL_GUARD_TELEGRAM_CHAT_ID` 后启用。首版只发送文字和 `FALL_GUARD_PUBLIC_BASE_URL` 指向的受认证事件链接；图片或完整视频上传会进入 Telegram 云端，因此没有默认开启。Bot token 只能放在 `.env`，泄漏后立即通过 BotFather 吊销。Telegram Bot API 支持 [sendPhoto/sendVideo](https://core.telegram.org/bots/api#sendvideo)，但网络可达性和隐私均弱于本地 ntfy。
 
 ### Webhook：对接家庭自动化或邮件网关
 
@@ -224,8 +256,10 @@ services:
 ```powershell
 docker compose --env-file .env ps
 docker compose --env-file .env logs --tail 200 mediamtx backend frontend ntfy
+docker compose --profile cloudflare --env-file .env logs --tail 200 cloudflared
 docker compose --env-file .env exec backend python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 Invoke-WebRequest http://127.0.0.1:8080/healthz
+Invoke-WebRequest http://127.0.0.1:25860/v1/health
 ```
 
 用 reader 凭据验证两路 RTSP；命令会进入 shell history，测试后请清除或改用临时终端：

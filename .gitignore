@@ -5,6 +5,7 @@
 venv/
 runtime-data/
 runtime-camera-bridge/
+runtime-cloudflared/
 frontend/node_modules/
 frontend/dist/
 frontend/*.tsbuildinfo

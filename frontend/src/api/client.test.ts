@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSystemSnapshot } from './client'
+import { fetchSystemSnapshot, testNotification } from './client'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {
@@ -97,5 +97,37 @@ describe('host camera discovery normalization', () => {
       slots: [],
       devices: [],
     })
+  })
+})
+
+describe('notification test delivery', () => {
+  it('reports the channels confirmed by the backend response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      ok: true,
+      channel: 'all',
+      results: [
+        { channel: 'ntfy', ok: true, status_code: 200, error: '', attempts: 1 },
+      ],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(testNotification()).resolves.toEqual({
+      ok: true,
+      message: '测试通知已通过 ntfy 发送',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/notifications/test')
+  })
+
+  it('rejects an HTTP 200 API response when delivery failed', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      ok: false,
+      channel: 'all',
+      results: [
+        { channel: 'ntfy', ok: false, status_code: 401, error: 'HTTP 401', attempts: 1 },
+      ],
+    })))
+
+    await expect(testNotification()).rejects.toThrow('ntfy：HTTP 401')
   })
 })

@@ -84,6 +84,9 @@ def _request(channel: str, request: urllib.request.Request, timeout: float) -> N
         with urllib.request.urlopen(request, timeout=timeout) as response:
             code = int(response.status)
         return NotificationResult(channel, 200 <= code < 300, code, "" if 200 <= code < 300 else f"HTTP {code}")
+    except urllib.error.HTTPError as exc:
+        code = int(exc.code)
+        return NotificationResult(channel, False, code, f"HTTP {code}")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return NotificationResult(channel, False, None, f"{type(exc).__name__}: {exc}")
 

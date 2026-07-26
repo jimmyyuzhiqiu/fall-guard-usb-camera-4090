@@ -80,7 +80,7 @@ py -3.10 -m fall_guard_backend.main
 - `POST /api/v1/notifications/test`
 - `GET /api/ws`（状态和报警实时推送）
 
-除 `/health`、`/api/health` 和登录接口外，接口均受单管理员签名 Cookie 保护。远程访问应通过项目的反向代理/Tailscale 入口，不要直接把 8000 端口暴露到公网。
+除 `/health`、`/api/health` 和登录接口外，接口均受单管理员签名 Cookie 保护。远程访问应通过受 Cloudflare Access 保护的 frontend hostname，或通过经过授权的私人网络入口；不要为 backend 创建公开 hostname，也不要直接把 8000 端口暴露到公网。
 
 通知通道相互独立，单个通道失败不会阻塞其他通道；默认在首次失败后约 5 秒、30 秒重试，并将每次尝试写入 SQLite。通知中的链接指向对应事件复核页，管理员可查看截图、ROI、录像和分数后标记为“确认跌倒”“可接受的快速动作”“误报”或“不确定”。
 

@@ -1,6 +1,7 @@
 # 本机 Docker 部署验收
 
-日期：2026-07-22
+- 初始验收：2026-07-22
+- ntfy 本机端口复核：2026-07-26
 
 ## 当前结论
 
@@ -14,13 +15,15 @@ Windows `FallGuard-CameraBridge` 计划任务已按当前普通用户权限安�
 | --- | --- |
 | Dashboard `http://127.0.0.1:8080` | 健康，登录验证通过 |
 | MediaMTX `127.0.0.1:8554` | 健康，仅本机可访问 |
-| ntfy `http://127.0.0.1:2586` | 健康，仅本机可访问 |
+| ntfy `http://127.0.0.1:25860` | 健康，仅本机可访问，`/v1/health` 返回 HTTP 200 |
 | backend | 健康，SQLite/WAL 正常 |
 | Windows watcher | 计划任务运行中，连续心跳可前进 |
 | USB 自动发现 API | `scanning`，两路 `waiting`，状态未过期 |
 | 虚拟摄像头策略 | WebcastMate、ToDesk、OBS 均被忽略 |
 | ntfy 权限 | `family` 只读，`notifier` 只写 |
 | 后端测试通知 | 首次投递成功，HTTP 200，family 可读取消息 |
+
+Windows 当前保留的 TCP 端口范围覆盖了原先的 `2586`，因此主机映射已迁移到 `25860`。容器内 backend 仍通过 `http://ntfy` 投递，不受主机端口变化影响。Cloudflare 公网入口和手机推送的独立验收进度见 [`CLOUDFLARE_NTFY_DEPLOYMENT_QA_ZH.md`](CLOUDFLARE_NTFY_DEPLOYMENT_QA_ZH.md)。
 
 ## 部署中发现并修复的问题
 

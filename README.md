@@ -42,7 +42,9 @@ docker compose --env-file .env up -d --build
 For the first automatic pairing, insert only the living-room camera, wait for
 `cam1` to bind, and then insert the study camera for `cam2`. See the complete
 [Chinese deployment guide](README_ZH.md) and
-[USB discovery QA report](docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md).
+[USB discovery QA report](docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md). The current
+Cloudflare/ntfy rollout is tracked in the
+[Cloudflare deployment QA report](docs/qa/CLOUDFLARE_NTFY_DEPLOYMENT_QA_ZH.md).
 
 ## Repository boundaries
 
@@ -62,7 +64,13 @@ in this repository.
 
 ## Security
 
-Do not expose ports 8080, 2586, or 8554 directly to the public Internet. Use a
-private authenticated tunnel such as Tailscale Serve for remote review. Never
-commit `.env`, event media, model weights, or the private camera-bridge state.
-See [SECURITY.md](SECURITY.md) for reporting guidance.
+Do not expose ports 8080, 25860, or 8554 directly to the public Internet. The
+supported public path uses Cloudflare Tunnel: protect the dashboard hostname
+with Cloudflare Access, and keep the separate ntfy hostname behind ntfy's own
+deny-all authentication and least-privilege ACLs; the included ntfy proxy also
+forces public HTTP requests to HTTPS. Native ntfy clients cannot
+complete an interactive Access login, so do not treat the notification hostname
+like the browser dashboard. Tailscale Serve remains a private-network
+alternative. Never commit `.env`, tunnel credentials, event media, model
+weights, or private camera-bridge state. See [SECURITY.md](SECURITY.md) for
+reporting guidance.

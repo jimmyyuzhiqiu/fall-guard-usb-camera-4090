@@ -20,7 +20,15 @@ channel.
 
 - Keep the web, RTSP, and ntfy ports on loopback unless a private authenticated
   access layer is configured.
+- Protect the browser dashboard with a Cloudflare Access allowlist and an
+  approved OTP/MFA identity provider. Keep the Fall Guard application login
+  enabled as a separate control.
+- Native ntfy clients cannot complete an interactive Access login. If ntfy is
+  routed through a separate Tunnel hostname, require HTTPS, deny anonymous
+  topic access, use independent strong user credentials, and grant the family
+  reader and backend notifier only the permissions they need.
 - Use independent random values for dashboard sessions and RTSP publishing and
   reading.
 - Treat the host-written public bridge status as untrusted input.
-- Keep `.env`, model weights, runtime data, and bridge private state out of Git.
+- Keep `.env`, Tunnel credential JSON, real cloudflared configuration, model
+  weights, runtime data, and bridge private state out of Git.

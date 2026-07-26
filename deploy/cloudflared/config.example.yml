@@ -1,0 +1,18 @@
+# Copy this file to runtime-cloudflared/config.yml and replace the placeholders.
+# Keep the real tunnel credential JSON outside Git.
+tunnel: YOUR_TUNNEL_UUID
+credentials-file: /etc/cloudflared/credentials.json
+metrics: 0.0.0.0:2000
+
+ingress:
+  - hostname: guard.example.com
+    service: http://frontend:8080
+    originRequest:
+      access:
+        required: true
+        teamName: YOUR_ZERO_TRUST_TEAM_NAME
+        audTag:
+          - YOUR_ACCESS_APPLICATION_AUD
+  - hostname: notify.example.com
+    service: http://ntfy-proxy:8080
+  - service: http_status:404
