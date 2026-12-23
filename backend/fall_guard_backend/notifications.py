@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import time
 import urllib.error
@@ -64,6 +65,58 @@ class NtfyAdapter:
         return _request(self.name, request, self.timeout)
 
 
+class BarkAdapter:
+    name = "bark"
+
+    def __init__(
+        self,
+        base_url: str,
+        device_key: str,
+        username: str = "",
+        password: str = "",
+        level: str = "timeSensitive",
+        timeout: float = 8.0,
+    ) -> None:
+        self.url = f"{base_url.rstrip('/')}/push"
+        self.device_key = device_key
+        self.username = username
+        self.password = password
+        self.level = level
+        self.timeout = timeout
+
+    def send(
+        self,
+        title: str,
+        message: str,
+        url: str = "",
+        context: dict[str, Any] | None = None,
+    ) -> NotificationResult:
+        payload: dict[str, Any] = {
+            "title": title,
+            "body": message,
+            "device_key": self.device_key,
+            "level": self.level,
+            "group": "Fall Guard",
+            "isArchive": "1",
+        }
+        if url:
+            payload["url"] = url
+        event_id = str((context or {}).get("id") or "")
+        if event_id:
+            payload["id"] = event_id
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+        if self.username or self.password:
+            token = base64.b64encode(f"{self.username}:{self.password}".encode("utf-8")).decode("ascii")
+            headers["Authorization"] = f"Basic {token}"
+        request = urllib.request.Request(
+            self.url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        return _request(self.name, request, self.timeout)
+
+
 class TelegramAdapter:
     name = "telegram"
 
@@ -97,11 +150,19 @@ class NotificationManager:
         self.adapters: dict[str, NotificationAdapter] = {}
         if settings.ntfy_url and settings.ntfy_topic:
             self.adapters["ntfy"] = NtfyAdapter(settings.ntfy_url, settings.ntfy_topic, settings.ntfy_token)
+        if settings.bark_url and settings.bark_device_key:
+            self.adapters["bark"] = BarkAdapter(
+                settings.bark_url,
+                settings.bark_device_key,
+                settings.bark_username,
+                settings.bark_password,
+                settings.bark_level,
+            )
         if settings.telegram_bot_token and settings.telegram_chat_id:
             self.adapters["telegram"] = TelegramAdapter(settings.telegram_bot_token, settings.telegram_chat_id)
         if settings.webhook_url:
             self.adapters["webhook"] = GenericWebhookAdapter(settings.webhook_url)
-        self.executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notification")
+        self.executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="notification")
 
     def send_event(self, event: dict[str, Any]) -> None:
         title = f"疑似跌倒 · {event['camera_name']}"

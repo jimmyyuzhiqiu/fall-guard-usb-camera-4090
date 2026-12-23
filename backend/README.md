@@ -1,6 +1,6 @@
 # Fall Guard 后端
 
-本目录提供单机、单管理员、局域网优先的实时跌倒监测后端。它负责读取 USB/RTSP 摄像头、以因果时间窗运行 VideoMAE 推理、合并跌倒候选、保存可复核证据，并通过 ntfy、Telegram 或通用 Webhook 发送通知。它是教学与家庭实验系统，不是医疗器械，也不能代替人工确认或紧急呼叫服务。
+本目录提供单机、单管理员、局域网优先的实时跌倒监测后端。它负责读取 USB/RTSP 摄像头、以因果时间窗运行 VideoMAE 推理、合并跌倒候选、保存可复核证据，并通过 Bark、ntfy、Telegram 或通用 Webhook 发送通知。它是教学与家庭实验系统，不是医疗器械，也不能代替人工确认或紧急呼叫服务。
 
 ## 运行方式
 
@@ -42,6 +42,10 @@ py -3.10 -m fall_guard_backend.main
 | `FALL_GUARD_CAMERA_BRIDGE_STATUS_PATH` | `DATA_DIR/host-camera-status.json` | Windows watcher 的只读公开状态文件；只影响设备状态展示，不参与构造流地址 |
 | `FALL_GUARD_CAMERA_BRIDGE_STATUS_STALE_SECONDS` | `15` | watcher 心跳超过该秒数后标为过期 |
 | `FALL_GUARD_PUBLIC_BASE_URL` | 空 | 通知中可远程打开的系统基址 |
+| `FALL_GUARD_BARK_URL` | 空 | Bark Server 的 Docker 内网基址 |
+| `FALL_GUARD_BARK_DEVICE_KEY` | 空 | 手机向该 Bark Server 注册后得到的设备键 |
+| `FALL_GUARD_BARK_USERNAME` / `FALL_GUARD_BARK_PASSWORD` | 空 | Bark Server `/push` Basic Auth |
+| `FALL_GUARD_BARK_LEVEL` | `timeSensitive` | `active`、`timeSensitive`、`passive` 或 `critical` |
 | `FALL_GUARD_NTFY_URL` | 空 | ntfy topic URL |
 | `FALL_GUARD_TELEGRAM_BOT_TOKEN` | 空 | Telegram Bot Token |
 | `FALL_GUARD_TELEGRAM_CHAT_ID` | 空 | Telegram Chat ID |

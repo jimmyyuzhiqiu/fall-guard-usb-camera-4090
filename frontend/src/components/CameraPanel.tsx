@@ -4,6 +4,8 @@ import type { Camera, ConnectionMode } from '../types'
 import { formatScore, formatTime } from '../utils/format'
 import { cameraStatusLabel, cameraTone, StatusDot } from './StatusDot'
 
+const EMPTY_TIMELINE = Array.from({ length: 42 }, () => 'gap' as const)
+
 export function CameraPanel({ camera, mode }: { camera: Camera; mode: ConnectionMode }) {
   const liveSource = camera.streamUrl ?? camera.snapshotUrl
   const [mediaFailed, setMediaFailed] = useState(false)
@@ -21,6 +23,7 @@ export function CameraPanel({ camera, mode }: { camera: Camera; mode: Connection
     && !mediaFailed
   const canShowMedia = isDemoMedia || canShowLiveMedia
   const source = isDemoMedia ? camera.demoImage : liveSource
+  const timeline = camera.timeline?.length === 42 ? camera.timeline : EMPTY_TIMELINE
   const unavailableTitle = mediaFailed
     ? '实时画面加载失败'
     : camera.status === 'connecting'
@@ -84,8 +87,8 @@ export function CameraPanel({ camera, mode }: { camera: Camera; mode: Connection
         <div className="camera-timeline" aria-label={`${camera.room}最近六分钟状态`}>
           <div className="camera-timeline__times"><span>−5m</span><span>−4m</span><span>−3m</span><span>−2m</span><span>−1m</span><span>现在</span></div>
           <div className="camera-timeline__track">
-            {Array.from({ length: 42 }, (_, index) => (
-              <span key={index} className={index === 13 || index === 31 ? 'warning' : index % 11 === 0 ? 'gap' : 'normal'} />
+            {timeline.map((state, index) => (
+              <span key={index} className={state} />
             ))}
             <i />
           </div>

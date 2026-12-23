@@ -49,4 +49,16 @@ describe('CameraPanel', () => {
     expect(screen.getByRole('img', { name: '客厅实时画面加载失败' })).toBeInTheDocument()
     expect(screen.queryByAltText('客厅演示画面')).not.toBeInTheDocument()
   })
+
+  it('renders the real camera timeline instead of fixed warning markers', () => {
+    const camera = {
+      ...demoSnapshot.cameras[0],
+      timeline: Array.from({ length: 42 }, (_, index) => index === 41 ? 'warning' as const : 'gap' as const),
+    }
+
+    const { container } = render(<CameraPanel camera={camera} mode="live" />)
+
+    expect(container.querySelectorAll('.camera-timeline__track .warning')).toHaveLength(1)
+    expect(container.querySelectorAll('.camera-timeline__track .gap')).toHaveLength(41)
+  })
 })

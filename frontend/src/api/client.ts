@@ -146,6 +146,10 @@ function normalizeCamera(value: unknown, index: number): Camera {
     },
     fps: item.observed_fps == null && item.fps == null ? undefined : number(item.observed_fps ?? item.fps),
     error: text(item.last_error ?? item.error) || undefined,
+    timeline: list(item.timeline).map((state) => {
+      const normalized = text(state).toLowerCase()
+      return ['normal', 'warning', 'gap'].includes(normalized) ? normalized : 'gap'
+    }) as Camera['timeline'],
   }
 }
 

@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$EnvFile = (Join-Path (Split-Path $PSScriptRoot -Parent) ".env"),
+    [string]$EnvFile,
     [switch]$ListDevices,
     [string]$ListOptionsFor,
     [switch]$ShowRawSelectors,
@@ -11,6 +11,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($EnvFile)) {
+    $EnvFile = Join-Path (Split-Path $PSScriptRoot -Parent) ".env"
+}
 
 function Import-DotEnv {
     param([Parameter(Mandatory = $true)][string]$Path)
@@ -69,6 +72,17 @@ if (-not $ListDevices -and -not $ListOptionsFor -and -not $ResetBindings -and -n
     if ($env:FALL_GUARD_CAMERA_WIDTH) { $arguments.Width = [int]$env:FALL_GUARD_CAMERA_WIDTH }
     if ($env:FALL_GUARD_CAMERA_HEIGHT) { $arguments.Height = [int]$env:FALL_GUARD_CAMERA_HEIGHT }
     if ($env:FALL_GUARD_CAMERA_FPS) { $arguments.Framerate = [int]$env:FALL_GUARD_CAMERA_FPS }
+    if ($env:FALL_GUARD_CAMERA_INPUT_FORMAT) { $arguments.InputFormat = $env:FALL_GUARD_CAMERA_INPUT_FORMAT }
+    if ($env:FALL_GUARD_CAMERA1_INPUT_CODEC) { $arguments.Camera1InputCodec = $env:FALL_GUARD_CAMERA1_INPUT_CODEC }
+    if ($env:FALL_GUARD_CAMERA1_PIXEL_FORMAT) { $arguments.Camera1PixelFormat = $env:FALL_GUARD_CAMERA1_PIXEL_FORMAT }
+    if ($env:FALL_GUARD_CAMERA1_INPUT_WIDTH) { $arguments.Camera1InputWidth = [int]$env:FALL_GUARD_CAMERA1_INPUT_WIDTH }
+    if ($env:FALL_GUARD_CAMERA1_INPUT_HEIGHT) { $arguments.Camera1InputHeight = [int]$env:FALL_GUARD_CAMERA1_INPUT_HEIGHT }
+    if ($env:FALL_GUARD_CAMERA1_INPUT_FPS) { $arguments.Camera1InputFps = [int]$env:FALL_GUARD_CAMERA1_INPUT_FPS }
+    if ($env:FALL_GUARD_CAMERA2_INPUT_CODEC) { $arguments.Camera2InputCodec = $env:FALL_GUARD_CAMERA2_INPUT_CODEC }
+    if ($env:FALL_GUARD_CAMERA2_PIXEL_FORMAT) { $arguments.Camera2PixelFormat = $env:FALL_GUARD_CAMERA2_PIXEL_FORMAT }
+    if ($env:FALL_GUARD_CAMERA2_INPUT_WIDTH) { $arguments.Camera2InputWidth = [int]$env:FALL_GUARD_CAMERA2_INPUT_WIDTH }
+    if ($env:FALL_GUARD_CAMERA2_INPUT_HEIGHT) { $arguments.Camera2InputHeight = [int]$env:FALL_GUARD_CAMERA2_INPUT_HEIGHT }
+    if ($env:FALL_GUARD_CAMERA2_INPUT_FPS) { $arguments.Camera2InputFps = [int]$env:FALL_GUARD_CAMERA2_INPUT_FPS }
     if ($env:FALL_GUARD_CAMERA_CODEC) { $arguments.VideoCodec = $env:FALL_GUARD_CAMERA_CODEC }
     if ($env:FALL_GUARD_CAMERA_BITRATE) { $arguments.VideoBitrate = $env:FALL_GUARD_CAMERA_BITRATE }
     if ($env:FALL_GUARD_CAMERA_RESTART_DELAY) { $arguments.RestartDelaySeconds = [int]$env:FALL_GUARD_CAMERA_RESTART_DELAY }

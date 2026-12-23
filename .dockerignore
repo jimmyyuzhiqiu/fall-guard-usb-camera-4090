@@ -4,6 +4,7 @@
 runtime-data/
 runtime-camera-bridge/
 runtime-cloudflared/
+models/
 frontend/node_modules/
 frontend/dist/
 backend/**/__pycache__/
@@ -11,4 +12,5 @@ backend/**/*.pyc
 .pytest_cache/
 tests/**/__pycache__/
 docs/design/*.png
+docs/qa/chute04-*
 *.log

@@ -3,7 +3,7 @@
 A local-first, two-camera fall-alert research system for a living room and a
 study. Windows owns the USB cameras through DirectShow and FFmpeg; Docker
 Desktop runs MediaMTX, a FastAPI/VideoMAE backend, an Nginx/React review
-console, and self-hosted ntfy.
+console, self-hosted Bark, and ntfy.
 
 > This is an educational and household experiment. It is not a medical device,
 > cannot guarantee fall detection, and must not replace human confirmation or
@@ -28,6 +28,11 @@ console, and self-hosted ntfy.
 - Windows FFmpeg with DirectShow and an H.264 encoder
 - One or two UVC USB cameras
 - A compatible VideoMAE checkpoint supplied separately
+
+Download the pinned checkpoint and verify its SHA-256 using the
+[model setup instructions](README_ZH.md#model-weights) before starting Compose.
+Generate all passwords in `.env`, including the required Bark Server password,
+even if there is no phone registered yet.
 
 ## Quick start
 

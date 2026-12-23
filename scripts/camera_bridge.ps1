@@ -14,18 +14,32 @@ param(
     [int]$Width = $(if ($env:FALL_GUARD_CAMERA_WIDTH) { [int]$env:FALL_GUARD_CAMERA_WIDTH } else { 1280 }),
     [int]$Height = $(if ($env:FALL_GUARD_CAMERA_HEIGHT) { [int]$env:FALL_GUARD_CAMERA_HEIGHT } else { 720 }),
     [int]$Framerate = $(if ($env:FALL_GUARD_CAMERA_FPS) { [int]$env:FALL_GUARD_CAMERA_FPS } else { 15 }),
+    [ValidateSet('auto', 'fixed')][string]$InputFormat = $(if ($env:FALL_GUARD_CAMERA_INPUT_FORMAT) { $env:FALL_GUARD_CAMERA_INPUT_FORMAT } else { 'auto' }),
+    [string]$Camera1InputCodec = $env:FALL_GUARD_CAMERA1_INPUT_CODEC,
+    [string]$Camera1PixelFormat = $env:FALL_GUARD_CAMERA1_PIXEL_FORMAT,
+    [int]$Camera1InputWidth = $(if ($env:FALL_GUARD_CAMERA1_INPUT_WIDTH) { [int]$env:FALL_GUARD_CAMERA1_INPUT_WIDTH } else { 0 }),
+    [int]$Camera1InputHeight = $(if ($env:FALL_GUARD_CAMERA1_INPUT_HEIGHT) { [int]$env:FALL_GUARD_CAMERA1_INPUT_HEIGHT } else { 0 }),
+    [int]$Camera1InputFps = $(if ($env:FALL_GUARD_CAMERA1_INPUT_FPS) { [int]$env:FALL_GUARD_CAMERA1_INPUT_FPS } else { 0 }),
+    [string]$Camera2InputCodec = $env:FALL_GUARD_CAMERA2_INPUT_CODEC,
+    [string]$Camera2PixelFormat = $env:FALL_GUARD_CAMERA2_PIXEL_FORMAT,
+    [int]$Camera2InputWidth = $(if ($env:FALL_GUARD_CAMERA2_INPUT_WIDTH) { [int]$env:FALL_GUARD_CAMERA2_INPUT_WIDTH } else { 0 }),
+    [int]$Camera2InputHeight = $(if ($env:FALL_GUARD_CAMERA2_INPUT_HEIGHT) { [int]$env:FALL_GUARD_CAMERA2_INPUT_HEIGHT } else { 0 }),
+    [int]$Camera2InputFps = $(if ($env:FALL_GUARD_CAMERA2_INPUT_FPS) { [int]$env:FALL_GUARD_CAMERA2_INPUT_FPS } else { 0 }),
     [string]$VideoCodec = $(if ($env:FALL_GUARD_CAMERA_CODEC) { $env:FALL_GUARD_CAMERA_CODEC } else { 'h264_nvenc' }),
     [string]$VideoBitrate = $(if ($env:FALL_GUARD_CAMERA_BITRATE) { $env:FALL_GUARD_CAMERA_BITRATE } else { '2500k' }),
     [int]$RestartDelaySeconds = $(if ($env:FALL_GUARD_CAMERA_RESTART_DELAY) { [int]$env:FALL_GUARD_CAMERA_RESTART_DELAY } else { 3 }),
     [int]$ScanIntervalSeconds = $(if ($env:FALL_GUARD_CAMERA_SCAN_INTERVAL) { [int]$env:FALL_GUARD_CAMERA_SCAN_INTERVAL } else { 3 }),
     [int]$StallSeconds = $(if ($env:FALL_GUARD_CAMERA_STALL_SECONDS) { [int]$env:FALL_GUARD_CAMERA_STALL_SECONDS } else { 20 }),
     [bool]$AllowVirtual = $false,
-    [string]$StateRoot = $(if ($env:FALL_GUARD_CAMERA_BRIDGE_STATE_ROOT) { $env:FALL_GUARD_CAMERA_BRIDGE_STATE_ROOT } else { Join-Path (Split-Path $PSScriptRoot -Parent) 'runtime-camera-bridge' }),
+    [string]$StateRoot = $env:FALL_GUARD_CAMERA_BRIDGE_STATE_ROOT,
     [string]$FfmpegPath = $(if ($env:FALL_GUARD_FFMPEG_PATH) { $env:FALL_GUARD_FFMPEG_PATH } else { 'ffmpeg' })
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($StateRoot)) {
+    $StateRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'runtime-camera-bridge'
+}
 . (Join-Path $PSScriptRoot 'camera_bridge_common.ps1')
 
 if ($ScanIntervalSeconds -lt 2 -or $ScanIntervalSeconds -gt 60) {
@@ -121,10 +135,25 @@ function Format-BridgePublicTimestamp {
 
 function New-BridgeCameraArguments {
     param(
+        [Parameter(Mandatory = $true)][ValidateSet('cam1', 'cam2')][string]$SlotId,
         [Parameter(Mandatory = $true)][string]$DeviceSelector,
         [Parameter(Mandatory = $true)][string]$TargetUrl
     )
 
+    $inputCodec = if ($SlotId -eq 'cam1') { $Camera1InputCodec } else { $Camera2InputCodec }
+    $pixelFormat = if ($SlotId -eq 'cam1') { $Camera1PixelFormat } else { $Camera2PixelFormat }
+    $inputWidth = if ($SlotId -eq 'cam1') { $Camera1InputWidth } else { $Camera2InputWidth }
+    $inputHeight = if ($SlotId -eq 'cam1') { $Camera1InputHeight } else { $Camera2InputHeight }
+    $inputFps = if ($SlotId -eq 'cam1') { $Camera1InputFps } else { $Camera2InputFps }
+    $hasSlotProfile = $inputWidth -gt 0 -and $inputHeight -gt 0 -and $inputFps -gt 0
+    if (($inputWidth -gt 0 -or $inputHeight -gt 0 -or $inputFps -gt 0) -and -not $hasSlotProfile) {
+        throw "$SlotId 输入档位必须同时设置 width、height 和 fps。"
+    }
+    if (-not $hasSlotProfile) {
+        $inputWidth = $Width
+        $inputHeight = $Height
+        $inputFps = $Framerate
+    }
     $gop = [Math]::Max(1, $Framerate * 2)
     $arguments = @(
         '-hide_banner',
@@ -135,9 +164,21 @@ function New-BridgeCameraArguments {
         '-stats_period', '2',
         '-thread_queue_size', '512',
         '-rtbufsize', '512M',
-        '-use_wallclock_as_timestamps', '1',
-        '-framerate', $Framerate.ToString(),
-        '-video_size', "${Width}x${Height}",
+        '-use_wallclock_as_timestamps', '1'
+    )
+    if (-not [string]::IsNullOrWhiteSpace($inputCodec)) {
+        $arguments += @('-vcodec', $inputCodec)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($pixelFormat)) {
+        $arguments += @('-pixel_format', $pixelFormat)
+    }
+    if ($InputFormat -eq 'fixed' -or $hasSlotProfile) {
+        $arguments += @(
+            '-framerate', $inputFps.ToString(),
+            '-video_size', "${inputWidth}x${inputHeight}"
+        )
+    }
+    $arguments += @(
         '-f', 'dshow',
         '-i', "video=$DeviceSelector",
         '-an',
@@ -169,6 +210,39 @@ function Get-BridgeBindingFileStamp {
     if (-not (Test-Path -LiteralPath $Path)) { return 'missing' }
     $item = Get-Item -LiteralPath $Path
     return '{0}:{1}' -f $item.LastWriteTimeUtc.Ticks, $item.Length
+}
+
+function Get-BridgePresentCameraStamp {
+    try {
+        $ids = @(
+            Get-PnpDevice -PresentOnly -Class Camera -ErrorAction Stop |
+                ForEach-Object { [string]$_.InstanceId } |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+                Sort-Object
+        )
+        return ($ids -join "`n")
+    }
+    catch {
+        # DirectShow process liveness remains the fallback when the PnP cmdlet
+        # is unavailable. An empty stable stamp deliberately avoids probing a
+        # camera that is already being captured.
+        return ''
+    }
+}
+
+function Test-BridgeAllSlotsActive {
+    param([Parameter(Mandatory = $true)][hashtable]$States)
+
+    foreach ($state in $States.Values) {
+        if ($null -eq $state.Process) { return $false }
+        try {
+            if ($state.Process.HasExited) { return $false }
+        }
+        catch {
+            return $false
+        }
+    }
+    return $true
 }
 
 function Get-BridgeErrorTail {
@@ -263,7 +337,7 @@ function Start-BridgeCameraProcess {
 
     Remove-Item -LiteralPath $State.ProgressPath -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $State.ErrorPath -Force -ErrorAction SilentlyContinue
-    $arguments = New-BridgeCameraArguments -DeviceSelector $Resolution.Device.Selector -TargetUrl $TargetUrl
+    $arguments = New-BridgeCameraArguments -SlotId $State.SlotId -DeviceSelector $Resolution.Device.Selector -TargetUrl $TargetUrl
     $argumentLine = (@($arguments | ForEach-Object { ConvertTo-BridgeNativeArgument $_ }) -join ' ')
     $safeTarget = Hide-BridgeRtspPassword $TargetUrl
     Write-BridgeRollingLog -Path $script:BridgeLogPath -Level 'info' -Message ("启动 $($State.SlotId) '$($Resolution.Device.FriendlyName)' device=sha256:$($Resolution.Device.PublicId) -> $safeTarget")
@@ -592,7 +666,7 @@ if ($DryRun) {
             $state.DeviceKind = Get-BridgeDeviceKind $item.Device
             $state.BindingMode = [string]$item.Binding.bindingMode
             $state.LastSeenAt = (Get-Date).ToUniversalTime()
-            $preview = Format-BridgeCommandLine -Executable $script:ResolvedFfmpeg -Arguments (New-BridgeCameraArguments -DeviceSelector $item.Device.Selector -TargetUrl $targets[$item.Spec.Id])
+            $preview = Format-BridgeCommandLine -Executable $script:ResolvedFfmpeg -Arguments (New-BridgeCameraArguments -SlotId $item.Spec.Id -DeviceSelector $item.Device.Selector -TargetUrl $targets[$item.Spec.Id])
             Write-Host (ConvertTo-BridgeSanitizedText $preview)
         }
         else {
@@ -620,23 +694,36 @@ try {
     Clear-StaleBridgeProcesses -PrivateWorkPath $privateWorkPath
     Write-BridgeRollingLog -Path $script:BridgeLogPath -Level 'info' -Message "摄像头桥启动；state_root=$stateRootFull allow_virtual=$AllowVirtual"
     Write-Host "摄像头桥正在运行；每 $ScanIntervalSeconds 秒扫描 USB，单路退出或超过 $StallSeconds 秒无帧会自动重启。"
+    $scan = $null
+    $eligible = @()
+    $resolution = $null
+    $lastPnpCameraStamp = Get-BridgePresentCameraStamp
     while ($true) {
         try {
+            $bindingsChanged = $false
             $currentStamp = Get-BridgeBindingFileStamp $bindingsPath
             if ($currentStamp -ne $bindingStamp) {
                 $bindings = Read-BridgeBindings -Path $bindingsPath
                 $bindingStamp = $currentStamp
+                $bindingsChanged = $true
                 Write-BridgeRollingLog -Path $script:BridgeLogPath -Level 'info' -Message '检测到外部绑定变更，已重新加载。'
             }
-            $scan = Get-BridgeDevices -FfmpegPath $script:ResolvedFfmpeg
-            $eligible = @(Get-BridgeEligibleDevices -Devices $scan.Devices -AllowVirtual $AllowVirtual)
-            $resolution = Resolve-BridgeBindings -CameraSpecs $cameraSpecs -AllDevices $scan.Devices -EligibleDevices $eligible -Bindings $bindings
-            if ($resolution.Changed) {
-                $bindings = $resolution.Bindings
-                Write-BridgeBindings -Path $bindingsPath -Bindings $bindings
-                $bindingStamp = Get-BridgeBindingFileStamp $bindingsPath
-                foreach ($item in $resolution.Resolutions | Where-Object { $_.Status -eq 'resolved' }) {
-                    Write-BridgeRollingLog -Path $script:BridgeLogPath -Level 'info' -Message ("$($item.Spec.Id) 已绑定 '$($item.Device.FriendlyName)' device=sha256:$($item.Device.PublicId) mode=$($item.Binding.bindingMode)")
+            $pnpCameraStamp = Get-BridgePresentCameraStamp
+            $pnpChanged = $pnpCameraStamp -ne $lastPnpCameraStamp
+            $allSlotsActive = Test-BridgeAllSlotsActive -States $states
+            $shouldEnumerate = $null -eq $resolution -or -not $allSlotsActive -or $pnpChanged -or $bindingsChanged
+            if ($shouldEnumerate) {
+                $scan = Get-BridgeDevices -FfmpegPath $script:ResolvedFfmpeg
+                $eligible = @(Get-BridgeEligibleDevices -Devices $scan.Devices -AllowVirtual $AllowVirtual)
+                $resolution = Resolve-BridgeBindings -CameraSpecs $cameraSpecs -AllDevices $scan.Devices -EligibleDevices $eligible -Bindings $bindings
+                $lastPnpCameraStamp = $pnpCameraStamp
+                if ($resolution.Changed) {
+                    $bindings = $resolution.Bindings
+                    Write-BridgeBindings -Path $bindingsPath -Bindings $bindings
+                    $bindingStamp = Get-BridgeBindingFileStamp $bindingsPath
+                    foreach ($item in $resolution.Resolutions | Where-Object { $_.Status -eq 'resolved' }) {
+                        Write-BridgeRollingLog -Path $script:BridgeLogPath -Level 'info' -Message ("$($item.Spec.Id) 已绑定 '$($item.Device.FriendlyName)' device=sha256:$($item.Device.PublicId) mode=$($item.Binding.bindingMode)")
+                    }
                 }
             }
             foreach ($item in $resolution.Resolutions) {

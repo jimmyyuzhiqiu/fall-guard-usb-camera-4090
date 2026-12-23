@@ -6,6 +6,7 @@ export type CameraSlotMode = 'auto' | 'explicit'
 export type CameraSlotStatus = 'streaming' | 'starting' | 'waiting' | 'error' | 'disabled'
 export type EventStatus = 'open' | 'notified' | 'acknowledged' | 'resolved'
 export type FeedbackKind = 'fall' | 'accepted_motion' | 'false_alarm'
+export type CameraTimelineState = 'normal' | 'warning' | 'gap'
 
 export interface Roi {
   x: number
@@ -28,6 +29,7 @@ export interface Camera {
   roi: Roi
   fps?: number
   error?: string
+  timeline?: CameraTimelineState[]
 }
 
 export interface CameraDiscoverySlot {

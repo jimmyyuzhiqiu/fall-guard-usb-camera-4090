@@ -15,4 +15,8 @@ ingress:
           - YOUR_ACCESS_APPLICATION_AUD
   - hostname: notify.example.com
     service: http://ntfy-proxy:8080
+  # Optional. Add this route only when registering the Bark app remotely.
+  # Keep Bark Server Basic Auth enabled for push requests.
+  # - hostname: bark.example.com
+  #   service: http://bark:8080
   - service: http_status:404

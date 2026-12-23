@@ -340,7 +340,10 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
                 if frame is None:
                     return
                 yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + frame + b"\r\n"
-                await asyncio.sleep(0.5)
+                # The USB bridge publishes at 15 FPS. A 10 FPS MJPEG preview
+                # is smooth enough for checking the scene without duplicating
+                # the full RTSP bitrate in every browser.
+                await asyncio.sleep(0.1)
 
         return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
@@ -473,6 +476,8 @@ def _apply_persisted_settings(settings: Settings, values: dict[str, Any]) -> Non
 
 def _configured_channels(settings: Settings) -> list[str]:
     channels: list[str] = []
+    if settings.bark_url and settings.bark_device_key:
+        channels.append("bark")
     if settings.ntfy_url and settings.ntfy_topic:
         channels.append("ntfy")
     if settings.telegram_bot_token and settings.telegram_chat_id:

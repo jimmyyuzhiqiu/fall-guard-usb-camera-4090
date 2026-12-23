@@ -102,6 +102,11 @@ class Settings:
     ntfy_url: str = ""
     ntfy_topic: str = ""
     ntfy_token: str = ""
+    bark_url: str = ""
+    bark_device_key: str = ""
+    bark_username: str = ""
+    bark_password: str = ""
+    bark_level: str = "timeSensitive"
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     webhook_url: str = ""
@@ -178,6 +183,11 @@ class Settings:
             ntfy_url=source.get("FALL_GUARD_NTFY_URL", ""),
             ntfy_topic=source.get("FALL_GUARD_NTFY_TOPIC", ""),
             ntfy_token=source.get("FALL_GUARD_NTFY_TOKEN", ""),
+            bark_url=source.get("FALL_GUARD_BARK_URL", ""),
+            bark_device_key=source.get("FALL_GUARD_BARK_DEVICE_KEY", ""),
+            bark_username=source.get("FALL_GUARD_BARK_USERNAME", ""),
+            bark_password=source.get("FALL_GUARD_BARK_PASSWORD", ""),
+            bark_level=source.get("FALL_GUARD_BARK_LEVEL", "timeSensitive"),
             telegram_bot_token=source.get("FALL_GUARD_TELEGRAM_BOT_TOKEN", ""),
             telegram_chat_id=source.get("FALL_GUARD_TELEGRAM_CHAT_ID", ""),
             webhook_url=source.get("FALL_GUARD_WEBHOOK_URL", ""),
@@ -214,3 +224,5 @@ class Settings:
             raise ValueError("num_frames must be >=2 and retention_days >=1")
         if self.engine not in {"mock", "videomae", "auto"}:
             raise ValueError("engine must be mock, videomae or auto")
+        if self.bark_level not in {"active", "timeSensitive", "passive", "critical"}:
+            raise ValueError("bark_level must be active, timeSensitive, passive or critical")

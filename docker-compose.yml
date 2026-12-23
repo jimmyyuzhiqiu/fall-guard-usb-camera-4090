@@ -67,6 +67,11 @@ services:
       FALL_GUARD_NTFY_URL: ${FALL_GUARD_NTFY_URL:-http://ntfy}
       FALL_GUARD_NTFY_TOPIC: ${FALL_GUARD_NTFY_TOPIC:-fall-guard-alerts}
       FALL_GUARD_NTFY_TOKEN: ${FALL_GUARD_NTFY_TOKEN:-}
+      FALL_GUARD_BARK_URL: ${FALL_GUARD_BARK_URL:-http://bark:8080}
+      FALL_GUARD_BARK_DEVICE_KEY: ${FALL_GUARD_BARK_DEVICE_KEY:-}
+      FALL_GUARD_BARK_USERNAME: ${FALL_GUARD_BARK_USERNAME:-}
+      FALL_GUARD_BARK_PASSWORD: ${FALL_GUARD_BARK_PASSWORD:-}
+      FALL_GUARD_BARK_LEVEL: ${FALL_GUARD_BARK_LEVEL:-timeSensitive}
       FALL_GUARD_TELEGRAM_BOT_TOKEN: ${FALL_GUARD_TELEGRAM_BOT_TOKEN:-}
       FALL_GUARD_TELEGRAM_CHAT_ID: ${FALL_GUARD_TELEGRAM_CHAT_ID:-}
       FALL_GUARD_WEBHOOK_URL: ${FALL_GUARD_WEBHOOK_URL:-}
@@ -91,10 +96,17 @@ services:
               count: 1
               capabilities: [gpu]
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8000/health"]
+      # Docker's restart policy does not restart a merely "unhealthy"
+      # container. If the CUDA/OpenCV process stops serving requests, ask
+      # tini (PID 1) to terminate it so `restart: unless-stopped` recovers it.
+      test:
+        [
+          "CMD-SHELL",
+          "curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8000/health >/dev/null || { echo 'backend health check failed; restarting container' >&2; kill -TERM 1; exit 1; }",
+        ]
       interval: 30s
-      timeout: 5s
-      retries: 3
+      timeout: 15s
+      retries: 1
       start_period: 90s
     depends_on:
       mediamtx:
@@ -140,6 +152,7 @@ services:
       NTFY_REQUIRE_LOGIN: "true"
       NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL:-}
       NTFY_BEHIND_PROXY: ${NTFY_BEHIND_PROXY:-false}
+      GODEBUG: ${NTFY_GODEBUG:-}
     volumes:
       - ntfy_cache:/var/cache/ntfy
       - ntfy_data:/var/lib/ntfy
@@ -174,6 +187,27 @@ services:
         condition: service_healthy
     networks: [fall_guard]
 
+  bark:
+    image: ghcr.io/finb/bark-server:v2.3.5
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      BARK_SERVER_ADDRESS: 0.0.0.0:8080
+      BARK_SERVER_DATA_DIR: /data
+      BARK_SERVER_BASIC_AUTH_USER: ${BARK_SERVER_BASIC_AUTH_USER:?set BARK_SERVER_BASIC_AUTH_USER in .env}
+      BARK_SERVER_BASIC_AUTH_PASSWORD: ${BARK_SERVER_BASIC_AUTH_PASSWORD:?set BARK_SERVER_BASIC_AUTH_PASSWORD in .env}
+      BARK_SERVER_MAX_BATCH_PUSH_COUNT: 4
+    volumes:
+      - bark_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [fall_guard]
+
   cloudflared:
     image: cloudflare/cloudflared:2026.7.3
     command: tunnel --config /etc/cloudflared/config.yml --no-autoupdate run
@@ -194,6 +228,8 @@ services:
         condition: service_healthy
       ntfy-proxy:
         condition: service_healthy
+      bark:
+        condition: service_healthy
     networks: [fall_guard]
 
 networks:
@@ -203,3 +239,4 @@ networks:
 volumes:
   ntfy_cache:
   ntfy_data:
+  bark_data:

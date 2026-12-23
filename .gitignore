@@ -21,6 +21,7 @@ frontend/vite.config.d.ts
 
 # Model weights and training outputs are distributed separately under their
 # own licenses and must never be committed to the public source repository.
+/models/
 *.safetensors
 *.ckpt
 *.pth

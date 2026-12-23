@@ -35,6 +35,6 @@ publisher's terms.
 
 Docker images and package dependencies retain their upstream licenses. Major
 runtime projects include PyTorch, Hugging Face Transformers, FastAPI, OpenCV,
-FFmpeg, MediaMTX, ntfy, React, Vite, Nginx, and Cloudflare Tunnel
+FFmpeg, MediaMTX, Bark Server, ntfy, React, Vite, Nginx, and Cloudflare Tunnel
 (`cloudflared`; container tag tested: `2026.7.3`). Their code and images are
 not relicensed by this project.

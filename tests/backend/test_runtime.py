@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -123,6 +124,7 @@ class CameraRuntimeMaintenanceTests(unittest.TestCase):
             evidence = JpegFrame(1.0, "2026-07-22T10:30:00Z", b"jpeg")
             worker.prebuffer.append(evidence)
             worker.score_history.append((1.0, evidence.captured_at, 0.96))
+            worker.display_score_history.append((time.monotonic(), 0.96))
             session = EvidenceSession("event-1", deadline=2.0, frames=[evidence])
             worker.session = session
 
@@ -136,10 +138,39 @@ class CameraRuntimeMaintenanceTests(unittest.TestCase):
             self.assertEqual(worker.tracker.state, "normal")
             self.assertEqual(len(worker.prebuffer), 0)
             self.assertEqual(len(worker.score_history), 0)
+            self.assertEqual(len(worker.display_score_history), 0)
             self.assertIsNone(worker.session)
             self.assertEqual(len(executor.calls), 1)
             self.assertEqual(executor.calls[0][0].__name__, "_finalize_clip")
             self.assertIs(executor.calls[0][1][0], session)
+            storage.close()
+
+    def test_public_timeline_uses_real_recent_scores_and_gaps(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Settings(
+                data_dir=Path(directory),
+                cameras=[CameraConfig("cam1", "客厅", "mock://cam1")],
+                engine="mock",
+                threshold=0.9,
+            )
+            settings.ensure_directories()
+            storage = Storage(settings.db_path)
+            worker = CameraWorker(
+                settings.cameras[0],
+                settings,
+                storage,
+                object(),
+                lambda _event_type, _data: None,
+                object(),
+            )
+            now = time.monotonic()
+            worker.display_score_history.extend([(now - 1.0, 0.95), (now - 20.0, 0.2)])
+
+            timeline = worker.public()["timeline"]
+
+            self.assertEqual(len(timeline), 42)
+            self.assertEqual(timeline[-1], "warning")
+            self.assertEqual(timeline[0], "gap")
             storage.close()
 
 

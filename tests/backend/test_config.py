@@ -28,6 +28,9 @@ class SettingsTests(unittest.TestCase):
             "FALL_GUARD_DISABLE_AUTH": "true",
             "FALL_GUARD_CAMERA_BRIDGE_STATUS_PATH": "host-state/bridge.json",
             "FALL_GUARD_CAMERA_BRIDGE_STATUS_STALE_SECONDS": "17",
+            "FALL_GUARD_BARK_URL": "http://bark:8080",
+            "FALL_GUARD_BARK_DEVICE_KEY": "device-key",
+            "FALL_GUARD_BARK_LEVEL": "timeSensitive",
             "FALL_GUARD_CAMERAS_JSON": json.dumps(
                 [{"id": "living-room", "name": "客厅", "source": "rtsp://mediamtx:8554/living-room"}]
             ),
@@ -41,6 +44,8 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.cameras[0].source_kind, "rtsp")
         self.assertEqual(settings.camera_bridge_status_path, Path("host-state/bridge.json"))
         self.assertEqual(settings.camera_bridge_status_stale_seconds, 17.0)
+        self.assertEqual(settings.bark_url, "http://bark:8080")
+        self.assertEqual(settings.bark_device_key, "device-key")
 
     def test_duplicate_camera_ids_are_rejected(self) -> None:
         cameras = [
@@ -65,6 +70,10 @@ class SettingsTests(unittest.TestCase):
     def test_bridge_status_stale_seconds_must_be_positive(self) -> None:
         with self.assertRaises(ValueError):
             Settings(camera_bridge_status_stale_seconds=0).validate()
+
+    def test_bark_level_must_be_supported(self) -> None:
+        with self.assertRaises(ValueError):
+            Settings(bark_level="urgent").validate()
 
 
 if __name__ == "__main__":

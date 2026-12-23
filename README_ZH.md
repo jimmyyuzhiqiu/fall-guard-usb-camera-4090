@@ -6,7 +6,7 @@
 
 首版采用已人工接受的策略：`pFall >= 0.90`、episode 持续至少 `1.0s`（0.5 秒步长下相当于 `.90 + 3`），每路报警冷却 30 秒。系统会保留报警前 15 秒和报警后 30 秒证据。客厅与书房不做跨路抑制，避免两个房间接近同时发生的真实事件被吞掉。它是辅助提醒，不是医疗器械，也不能替代人工确认或急救电话。
 
-RTX 4090 真实 VideoMAE 文件流验收结果见 [`docs/qa/REAL_MODEL_QA_ZH.md`](docs/qa/REAL_MODEL_QA_ZH.md)。USB 自动发现与浏览器联调结果见 [`docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md`](docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md)，本机 Docker 与 ntfy 验收见 [`docs/qa/LOCAL_DEPLOYMENT_QA_ZH.md`](docs/qa/LOCAL_DEPLOYMENT_QA_ZH.md)，Cloudflare 与手机通知的当前进度见 [`docs/qa/CLOUDFLARE_NTFY_DEPLOYMENT_QA_ZH.md`](docs/qa/CLOUDFLARE_NTFY_DEPLOYMENT_QA_ZH.md)。当前机器未检测到实体 USB 摄像头，所以现场 USB 验收步骤仍需在接入设备后执行。
+RTX 4090 真实 VideoMAE 文件流验收结果见 [`docs/qa/REAL_MODEL_QA_ZH.md`](docs/qa/REAL_MODEL_QA_ZH.md)。USB 自动发现与浏览器联调结果见 [`docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md`](docs/qa/USB_AUTO_DISCOVERY_QA_ZH.md)，本机 Docker 与 ntfy 验收见 [`docs/qa/LOCAL_DEPLOYMENT_QA_ZH.md`](docs/qa/LOCAL_DEPLOYMENT_QA_ZH.md)，Cloudflare 与 Bark 部署见 [`docs/qa/BARK_DEPLOYMENT_QA_ZH.md`](docs/qa/BARK_DEPLOYMENT_QA_ZH.md)。当前机器已完成两只实体 USB 摄像头的自动绑定、并行推流、后端读取、VideoMAE 推理和截图现场验收；拔插与重启恢复仍需继续做长时间复核。
 
 ## 架构与安全边界
 
@@ -17,13 +17,15 @@ flowchart LR
     B -->|"认证 RTSP cam1 / cam2"| M["MediaMTX 容器"]
     M --> I["VideoMAE GPU 推理容器"]
     I --> D["本地事件库与录像"]
-    I --> N["自托管 ntfy"]
+    I --> K["自托管 Bark（iPhone 主报警）"]
+    I --> N["自托管 ntfy（历史/备用）"]
     I --> O["可选 Telegram / Webhook"]
     D --> W["React 复核台"]
     W --> T["Cloudflare Tunnel"]
     N --> T
     T --> A["guard：Cloudflare Access"]
     T --> Q["notify：ntfy 登录与 ACL"]
+    T --> R["bark：手机注册 + Basic Auth 推送"]
     A --> P["家属手机 / Mac"]
     Q --> P
 ```
@@ -34,6 +36,8 @@ flowchart LR
 - VideoMAE 权重以只读方式挂载；事件、SQLite 和证据视频只写入 `DATA_DIR`。
 
 ## 1. Windows + RTX 4090 部署
+
+从 [GitHub Releases](https://github.com/jimmyyuzhiqiu/fall-guard-usb-camera-4090/releases) 下载部署 ZIP 和同版本的 `SHA256SUMS.txt`。可用 PowerShell `Get-FileHash -Algorithm SHA256 <ZIP文件名>` 核对摘要。解压后在含 `docker-compose.yml` 的目录执行本节命令，Docker 会在目标机器上构建前端和后端镜像。
 
 ### 前置条件
 
@@ -52,6 +56,25 @@ ffmpeg -version
 
 Docker Compose 的 GPU 预留使用 `driver: nvidia`、`count: 1` 和必填的 `capabilities: [gpu]`，与 [Docker Compose GPU 官方规范](https://docs.docker.com/compose/how-tos/gpu-support/)一致。
 
+<a id="model-weights"></a>
+
+### 获取 VideoMAE 模型权重
+
+下载 [Hugging Face 上实测的 VideoMAE checkpoint](https://huggingface.co/yadvender12/videomae-base-finetuned-kinetics-finetuned-fall-detect/tree/0468eaca8465f45e26c365bafbee4348bceafb0d)。这是针对跌倒分类微调的七分类模型，上游标注 CC BY-NC 4.0，源码的 MIT 许可不适用于权重。详见 [第三方许可与来源](THIRD_PARTY.md)。
+
+在解压后的项目根目录运行以下 PowerShell 命令（需要 Python）。也可以从上面的固定版本页面手动下载同名的三个文件。
+
+```powershell
+py -m pip install --upgrade huggingface_hub
+py -c "from huggingface_hub import snapshot_download; snapshot_download('yadvender12/videomae-base-finetuned-kinetics-finetuned-fall-detect', revision='0468eaca8465f45e26c365bafbee4348bceafb0d', allow_patterns=['config.json', 'preprocessor_config.json', 'model.safetensors'], local_dir='models/videomae_fall7')"
+$modelHash = (Get-FileHash -Algorithm SHA256 .\models\videomae_fall7\model.safetensors).Hash
+if ($modelHash -ne 'a0282d783ef616ac0bdf2cd1256bfee6b94c4bea33c1a2ad1b5061be6dfae47b') {
+    throw 'VideoMAE checkpoint SHA-256 mismatch'
+}
+```
+
+已有实验权重的用户可以直接把 `MODEL_DIR` 指向包含这三个文件的现有目录，无需重复下载。模型以只读方式挂载，GPU 推理在本机完成。
+
 ### 配置
 
 在本目录执行：
@@ -68,7 +91,8 @@ New-Item -ItemType Directory -Force .\runtime-camera-bridge\public | Out-Null
 - `RTSP_PUBLISH_PASSWORD`、`RTSP_READ_PASSWORD`：使用不同的长随机字母数字值，不要使用 `@`、`:`、`/` 等 URL 保留字符。
 - `FALL_GUARD_ADMIN_PASSWORD`：家属复核台登录密码；不要与 RTSP、ntfy 或 Windows 密码复用。
 - `FALL_GUARD_SECRET_KEY`：至少 32 个随机字符，用于签名会话 Cookie；修改后现有登录会话会失效。
-- `MODEL_DIR`：默认指向现有 `videomae_fall7` checkpoint；目录内应有 `config.json`、`preprocessor_config.json` 和 `model.safetensors`。
+- `MODEL_DIR`：沿用模板中的 `./models/videomae_fall7`，或填入已有 checkpoint 目录。
+- `BARK_SERVER_BASIC_AUTH_PASSWORD`：必填，使用独立随机密码。启用 Bark 投递时，将相同密码填入 `FALL_GUARD_BARK_PASSWORD`，并确保两处用户名匹配。尚未绑定手机时，设备键保持为空。
 - `DATA_DIR`：本地事件目录。请放在有足够空间的磁盘，首版保留 30 天。
 
 USB 摄像头默认自动发现，`FALL_GUARD_CAMERA1_DEVICE` 和 `FALL_GUARD_CAMERA2_DEVICE` 应保持为空。只有需要人工覆盖自动配对时才填写设备的完整 DirectShow 友好名或 alternative name。OBS、ToDesk、WebcastMate、NextHuman 等软件摄像头默认不会进入客厅/书房通道。
@@ -89,6 +113,10 @@ USB 摄像头默认自动发现，`FALL_GUARD_CAMERA1_DEVICE` 和 `FALL_GUARD_CA
 3. 此后 watcher 会记住两只设备。拔出时显示“等待重新插入”，原设备重插后自动恢复原房间；陌生设备不会顶替已有但暂时缺失的绑定。
 
 若首次启动时两只外观相同的摄像头已经同时连接，系统无法仅凭画面判断哪只位于哪个房间；请在网页核对映射，必要时用两个显式设备变量覆盖。第二条命令会列出设备支持的分辨率、帧率和像素格式。如果默认 `1280x720@15` 不支持，请修改 `.env`。
+
+`FALL_GUARD_CAMERA_INPUT_FORMAT=auto` 是 USB 即插即用的默认值：每只 DirectShow 设备分别协商自己支持的输入模式，桥接输出再按 `FALL_GUARD_CAMERA_FPS` 统一帧率。只有两只摄像头都明确支持相同的分辨率和帧率时，才改成 `fixed` 并使用 `FALL_GUARD_CAMERA_WIDTH/HEIGHT/FPS` 强制输入格式。
+
+若两只摄像头共用 USB 2.0 控制器并出现同时 I/O 中断，可用 `FALL_GUARD_CAMERA1_*`、`FALL_GUARD_CAMERA2_*` 设置各房间的输入 codec/pixel format/width/height/fps。单路的 width、height、fps 必须一起填写，codec 或 pixel format 必须来自 `-ListOptionsFor` 的实际输出。优先把摄像头移到不同的主板 USB 控制器；降低分辨率只是带宽不足时的保底方案。
 
 ### 启动容器和摄像头桥
 
@@ -112,7 +140,7 @@ docker compose --env-file .env ps
 .\scripts\start_camera_bridge.ps1
 ```
 
-watcher 每 3 秒重新枚举一次实体 USB。设备出现后自动启动对应 FFmpeg；拔出、FFmpeg 异常退出或约 20 秒没有视频进度时只重启受影响的一路，并指数退避到最多 30 秒。按 `Ctrl+C` 停止全部。可以先启动桥或先启动 Docker/MediaMTX：若 RTSP 暂不可用，桥会保持等待并重试。公开心跳写入 `runtime-camera-bridge/public/bridge-status.json`，Docker 后端只读该目录；原始硬件绑定和脱敏日志位于 `runtime-camera-bridge/private`，不会通过 API 返回。
+watcher 每 3 秒检查运行状态和 Windows PnP 设备签名；稳定采集中不会反复调用 DirectShow 枚举，避免部分 UVC 驱动被枚举打断。只有设备变化或采集进程退出时才重新解析 DirectShow。设备出现后自动启动对应 FFmpeg；拔出、FFmpeg 异常退出或约 20 秒没有视频进度时只重启受影响的一路，并指数退避到最多 30 秒。按 `Ctrl+C` 停止全部。可以先启动桥或先启动 Docker/MediaMTX：若 RTSP 暂不可用，桥会保持等待并重试。公开心跳写入 `runtime-camera-bridge/public/bridge-status.json`，Docker 后端只读该目录；原始硬件绑定和脱敏日志位于 `runtime-camera-bridge/private`，不会通过 API 返回。
 
 完成实际摄像头试跑后，可注册为“当前用户登录时”自动启动的隐藏计划任务。DirectShow 摄像头依赖交互式用户会话，因此这里不使用 LocalSystem 服务：
 
@@ -124,7 +152,14 @@ watcher 每 3 秒重新枚举一次实体 USB。设备出现后自动启动对�
 
 安装脚本使用当前普通用户权限并立即启动 watcher；之后每次登录自动恢复。DirectShow 依赖交互式用户会话：锁屏期间可继续运行，但用户登出后不能保证采集。Docker Desktop 也需要已配置为登录后启动。
 
-本地打开：<http://127.0.0.1:8080>。
+本地打开：<http://127.0.0.1:8080>。通过 `/api/health` 检查 `engine.ready` 为 `true` 且 `engine.device` 为 `cuda:0`，再核对网页上的两个房间和真实画面。首页约 10 FPS 的 MJPEG 预览与模型采样分别运行。最近六分钟的色条来自进程内的推理分数，灰色表示无数据，黄色表示该区间曾达到阈值。达到完整报警条件后才生成事件录像。
+
+停止时，在前台桥接窗口按 `Ctrl+C`，或停止已安装的计划任务，然后执行：
+
+```powershell
+Stop-ScheduledTask -TaskName FallGuard-CameraBridge  # 只在已安装任务时执行
+docker compose --profile cloudflare --env-file .env stop
+```
 
 ### RTSP 防火墙
 
@@ -142,12 +177,13 @@ Docker 未指定发布 IP 时会绑定所有接口，可能绕过部分主机防
 
 ### 当前方案：Cloudflare Tunnel + Access
 
-Cloudflare Tunnel 由 4090 主机主动建立出站连接，无需在家庭路由器开放入站端口。远程入口分成两个 hostname，并采用不同的认证边界：
+Cloudflare Tunnel 由 4090 主机主动建立出站连接，无需在家庭路由器开放入站端口。远程入口各有独立的认证边界：
 
 - `guard.example.com` 指向 `frontend:8080`，必须先创建 Cloudflare Access 自托管应用、家属允许名单和 OTP/MFA 策略，再创建 DNS/公开 hostname。Tunnel 配置还会在源站侧校验 Access token。
 - `notify.example.com` 指向 `ntfy-proxy:8080`，再转发到 `ntfy:80`。代理会把公网 HTTP 强制 301 到 HTTPS。ntfy 手机 App 无法完成浏览器式 Access 登录，因此这个 hostname 不套交互式 Access；它依靠 HTTPS、`auth-default-access=deny-all`、强密码和 topic 最小权限 ACL。匿名读取和发布都必须被拒绝。
+- `bark.example.com` 是可选的 Bark App 注册入口，指向 `bark:8080`。在模板中启用对应 ingress，并添加该 hostname 的 DNS 记录。保留 Bark Server Basic Auth 并验证匿名推送被拒绝。
 
-先在 Cloudflare 控制台创建 Access 应用和策略，再创建专用 Tunnel 与两个代理 CNAME。随后在仓库中准备只读配置；真实 Tunnel 凭据 JSON 必须放在 Git 仓库之外：
+先在 Cloudflare 控制台创建 Access 应用和策略，再创建专用 Tunnel 与所需的代理 CNAME。随后在仓库中准备只读配置，真实 Tunnel 凭据 JSON 必须放在 Git 仓库之外：
 
 ```powershell
 New-Item -ItemType Directory -Force .\runtime-cloudflared | Out-Null
@@ -175,7 +211,7 @@ docker compose --profile cloudflare --env-file .env up -d cloudflared
 docker compose --profile cloudflare --env-file .env logs --tail 100 cloudflared
 ```
 
-验收时，未登录访问 dashboard 必须跳到 Access；ntfy 的 HTTP 地址必须 301 到 HTTPS，`/v1/health` 可以公开返回健康状态，但匿名读取或发布 `fall-guard-alerts` 必须返回 `401` 或 `403`。完成 Access 后还要经过 Fall Guard 自身登录，两层认证用途不同。一次报警应打开单个事件页，页面显示报警前后录像、一张当前现场快照、pFall 时间线、摄像头状态，并提供“确认跌倒 / 可接受的异常快速动作 / 误报警”反馈。只有用户点击“打开实时画面”后才加载 MJPEG 实时流，避免长期把直播视频传到远端。
+验收时，未登录访问 dashboard 必须跳到 Access；ntfy 的 HTTP 地址必须 301 到 HTTPS，`/v1/health` 可以公开返回健康状态，但匿名读取或发布 `fall-guard-alerts` 必须返回 `401` 或 `403`。完成 Access 后还要经过 Fall Guard 自身登录，两层认证用途不同。一次报警应打开单个事件页，页面显示报警前后录像、一张当前现场快照、pFall 时间线、摄像头状态，并提供“确认跌倒 / 可接受的异常快速动作 / 误报警”反馈。监控首页会加载在线摄像头的 MJPEG 预览，远程复核事件后可关闭页面以停止占用直播带宽。
 
 Cloudflare 的操作原理和应用保护方式见 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) 与 [Cloudflare Access 自托管应用](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/)。
 
@@ -193,7 +229,13 @@ tailscale serve status
 
 ## 3. 报警通道
 
-### ntfy：默认、本地优先
+### Bark：iPhone 主报警通道
+
+Compose 固定使用 `ghcr.io/finb/bark-server:v2.3.5`，设备映射保存在 Docker volume，后端通过 Docker 内网 `http://bark:8080/push` 投递。公网只为 Bark App 注册开放 `https://bark.example.com`；`/push` 使用单独的 Basic Auth，设备键只保存在未提交的 `.env` 和 Bark 数据卷中。
+
+手机 Bark 中添加自定义服务器 `https://bark.example.com`。注册后把设备键填入 `FALL_GUARD_BARK_DEVICE_KEY`，重建 backend。跌倒报警默认使用 `timeSensitive` 等级，并附带受 Cloudflare Access 和 Fall Guard 登录保护的复核链接。不要把 Bark 设备键、完整推送 URL或 Basic Auth 凭据发到聊天、截图或 Git。
+
+### ntfy：历史查看与备用
 
 Compose 已包含自托管 ntfy，本机管理端口只绑定 `127.0.0.1:25860`，并设置 `auth-default-access=deny-all`。首次启动后创建一个家属用户和一个只写 notifier：
 
@@ -205,7 +247,7 @@ docker compose --env-file .env exec ntfy ntfy access notifier fall-guard-alerts 
 docker compose --env-file .env exec ntfy ntfy token add notifier
 ```
 
-把最后生成的 token 写入 `FALL_GUARD_NTFY_TOKEN`，重启 backend。手机端按以下方式接入：
+把最后生成的 token 写入 `FALL_GUARD_NTFY_TOKEN`，执行 `docker compose --env-file .env up -d --no-deps backend` 应用环境变量。手机端按以下方式接入：
 
 1. 安装 ntfy App 并允许系统通知。
 2. 添加自定义服务器 `https://notify.example.com`，使用 `family` 和创建用户时设置的密码登录。
@@ -228,9 +270,9 @@ iPhone 的自托管即时推送需要 `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh`�
 
 - 摄像头离线、画面冻结、推理停止、磁盘不足和通知失败是“系统故障”，不能伪装成“没有跌倒”。
 - 摄像头桥负责采集进程重启；backend 负责帧时间、模型心跳、磁盘和通知投递状态；前端分别显示这些状态。
-- ntfy、Telegram、webhook 中凡已配置的通道都会独立投递；失败按 `0/5/30` 秒进行最多三次有限重试，每次结果都写入事件数据库。不要只配置一个自己无法稳定接收的通道。
+- Bark、ntfy、Telegram、webhook 中凡已配置的通道都会独立投递；失败按 `0/5/30` 秒进行最多三次有限重试，每次结果都写入事件数据库。不要只配置一个自己无法稳定接收的通道。
 - 默认只留事件证据，不长期保存正常活动原始视频；证据到 `FALL_GUARD_RETENTION_DAYS` 后删除。
-- 远程通知不默认携带完整视频；远程直播按需加载；家属账号按最小权限授权。
+- 远程通知仅附复核链接；家属账号按最小权限授权。
 - checkpoint 来源许可为 CC-BY-NC-4.0，本系统仅用于本地非商业教学实验。
 
 ## 5. Ubuntu / `/dev/video*` 备选

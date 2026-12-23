@@ -136,6 +136,7 @@ class CameraWorker:
         )
         self.prebuffer: deque[JpegFrame] = deque()
         self.score_history: deque[tuple[float, str, float]] = deque()
+        self.display_score_history: deque[tuple[float, float]] = deque()
         self.session: EvidenceSession | None = None
         self.stop_event = threading.Event()
         self.restart_event = threading.Event()
@@ -194,7 +195,25 @@ class CameraWorker:
 
     def public(self) -> dict[str, Any]:
         with self.lock:
-            return dict(self.runtime)
+            payload = dict(self.runtime)
+            payload["timeline"] = self._timeline_locked(time.monotonic())
+            return payload
+
+    def _timeline_locked(self, now: float, *, duration_seconds: float = 360.0, segments: int = 42) -> list[str]:
+        """Aggregate recent inference scores into the dashboard's six-minute strip."""
+        bucket_seconds = duration_seconds / segments
+        maxima: list[float | None] = [None] * segments
+        for captured_at, score in self.display_score_history:
+            age = now - captured_at
+            if age < 0.0 or age > duration_seconds:
+                continue
+            index = min(segments - 1, int((duration_seconds - age) / bucket_seconds))
+            previous = maxima[index]
+            maxima[index] = score if previous is None else max(previous, score)
+        return [
+            "gap" if score is None else "warning" if score >= self.settings.threshold else "normal"
+            for score in maxima
+        ]
 
     def _run(self) -> None:
         while not self.stop_event.is_set():
@@ -279,6 +298,10 @@ class CameraWorker:
                     self.score_history.append((now, captured_at, result.fall_score))
                     while self.score_history and self.score_history[0][0] < now - self.settings.pre_roll_seconds:
                         self.score_history.popleft()
+                    with self.lock:
+                        self.display_score_history.append((now, result.fall_score))
+                        while self.display_score_history and self.display_score_history[0][0] < now - 360.0:
+                            self.display_score_history.popleft()
                     if self.session:
                         self.storage.add_scores(self.session.event_id, [(captured_at, result.fall_score)])
                     if decision.alarm:
@@ -300,6 +323,7 @@ class CameraWorker:
             self.latest_jpeg = None
             self.prebuffer.clear()
             self.score_history.clear()
+            self.display_score_history.clear()
             self.runtime.update(
                 status="offline" if self.camera.enabled else "disabled",
                 observed_fps=0.0,
